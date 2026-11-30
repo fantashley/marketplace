@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,9 @@ func (a *App) adminSocketRoutes() http.Handler {
 	mux.HandleFunc("GET /admin/items/{id}", a.apiGetItem)
 	mux.HandleFunc("POST /admin/items", a.createItem)
 	mux.HandleFunc("POST /admin/items/{id}", a.updateItem)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { // keep every answer JSON
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Not found. See the README for the admin socket's endpoints."})
+	})
 	return securityHeaders(a.requirePeerAdmin(mux))
 }
 
@@ -48,10 +52,12 @@ func (a *App) requirePeerAdmin(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		uid, ok := socketPeer(r)
 		if !ok || !a.cfg.AdminSocketUIDs[uid] {
+			// %q: the path is caller-controlled and percent-decoded, so it
+			// could otherwise forge log lines.
 			if ok {
-				log.Printf("admin socket: refused uid %d (%s %s)", uid, r.Method, r.URL.Path)
+				log.Printf("admin socket: refused uid %d (%s %q)", uid, r.Method, r.URL.Path)
 			} else {
-				log.Printf("admin socket: refused connection with unknown peer (%s %s)", r.Method, r.URL.Path)
+				log.Printf("admin socket: refused connection with unknown peer (%s %q)", r.Method, r.URL.Path)
 			}
 			// Don't read (or wait for) whatever body they send: hang up
 			// after the 403.
@@ -242,8 +248,11 @@ func (a *App) apiListItems(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) apiGetItem(w http.ResponseWriter, r *http.Request) {
 	it, err := a.getItem(0, pathID(r))
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No such item."})
+		return
+	} else if err != nil {
+		a.failServer(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, a.toJSON(it))
@@ -260,20 +269,22 @@ func (a *App) respondSaved(w http.ResponseWriter, r *http.Request, id int64, sta
 		http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
 		return
 	}
-	var j itemJSON
-	if it, err := a.getItem(0, id); err == nil {
-		j = a.toJSON(it)
-		j.Warning = warning
-	} else {
-		// The write is committed: report success with the id, so the
-		// client doesn't retry and create a duplicate.
-		log.Printf("item %d saved, but reloading it failed: %v", id, err)
-		j = itemJSON{ID: id, URL: a.cfg.BaseURL + itemURL(id), Photos: []photoJSON{},
-			Warning: strings.TrimSpace("Saved, but the saved item couldn't be loaded. " + warning)}
-	}
+	url := a.cfg.BaseURL + itemURL(id)
 	if status == http.StatusCreated {
-		w.Header().Set("Location", j.URL)
+		w.Header().Set("Location", url)
 	}
+	it, err := a.getItem(0, id)
+	if err != nil {
+		// The write is committed: report success with the id, so the
+		// client doesn't retry and create a duplicate. Only the fields we
+		// know, so missing ones don't read as stored empty values.
+		log.Printf("item %d saved, but reloading it failed: %v", id, err)
+		writeJSON(w, status, map[string]any{"id": id, "url": url,
+			"warning": strings.TrimSpace("Saved, but the saved item couldn't be loaded. " + warning)})
+		return
+	}
+	j := a.toJSON(it)
+	j.Warning = warning
 	writeJSON(w, status, j)
 }
 

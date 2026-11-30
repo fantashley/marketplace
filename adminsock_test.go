@@ -161,8 +161,9 @@ func TestSocketOnlyServesItemRoutes(t *testing.T) {
 		"/admin/items/" + itoa(id) + "/delete", "/admin/people", "/items/" + itoa(id) + "/claim",
 		"/profile", "/login", "/admin/items/" + itoa(id) + "/award",
 	} {
-		if rec := serve(h, sockReq("POST", path, uidp(agentUID), nil, "")); rec.Code != http.StatusNotFound {
-			t.Errorf("POST %s: status %d, want 404", path, rec.Code)
+		rec := serve(h, sockReq("POST", path, uidp(agentUID), nil, ""))
+		if rec.Code != http.StatusNotFound || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+			t.Errorf("POST %s: status %d (%s), want a JSON 404", path, rec.Code, rec.Header().Get("Content-Type"))
 		}
 	}
 	if it := e.item(id); it.Status != "open" {

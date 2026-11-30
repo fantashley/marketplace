@@ -301,12 +301,15 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 	var curStatus string
 	var notified bool
 	if err := tx.QueryRow(`SELECT COALESCE(lottery_ends_at,0), lottery_secs, status, notified FROM items WHERE id=?`, id).
-		Scan(&curEnds, &curSecs, &curStatus, &notified); err != nil {
+		Scan(&curEnds, &curSecs, &curStatus, &notified); errors.Is(err, sql.ErrNoRows) {
 		if wantsJSON(r) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "No such item."})
 		} else {
 			http.NotFound(w, r)
 		}
+		return
+	} else if err != nil {
+		a.failServer(w, r, err)
 		return
 	}
 	now := time.Now()
