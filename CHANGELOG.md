@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/fantashley/marketplace/compare/v0.3.0...v0.4.0) (2026-11-30)
+
+
+### Features
+
+* optional item prices, with price filter and sort ([#12](https://github.com/fantashley/marketplace/issues/12)) ([65642af](https://github.com/fantashley/marketplace/commit/65642af2a6d29fa4218be9d80046da0b472ad4bf))
+
 ## [0.3.0](https://github.com/fantashley/marketplace/compare/v0.2.0...v0.3.0) (2026-11-30)
 
 
