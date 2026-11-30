@@ -1,12 +1,9 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -101,58 +98,6 @@ func (i *Item) PriceInput() string {
 		return ""
 	}
 	return strings.TrimPrefix(formatPrice(i.PriceCents), "$")
-}
-
-// priceFilter is the home page's price filter and sort, from the query
-// string (?show=free|paid&max=50&sort=price_asc|price_desc), so a filtered
-// view can be bookmarked or shared. Unknown values are ignored.
-type priceFilter struct {
-	Show     string // "", "free" or "paid"
-	Max      string // as typed; "" = no limit
-	Sort     string // "" (newest), "price_asc" or "price_desc"
-	maxCents int64  // -1 = no limit
-}
-
-func parsePriceFilter(q url.Values) priceFilter {
-	f := priceFilter{Show: q.Get("show"), Max: strings.TrimSpace(q.Get("max")), Sort: q.Get("sort"), maxCents: -1}
-	if f.Show != "free" && f.Show != "paid" {
-		f.Show = ""
-	}
-	if f.Sort != "price_asc" && f.Sort != "price_desc" {
-		f.Sort = ""
-	}
-	if f.Max != "" {
-		if c, err := parsePrice(f.Max); err == nil {
-			f.maxCents = c
-		} else {
-			f.Max = ""
-		}
-	}
-	return f
-}
-
-func (f priceFilter) active() bool { return f.Show != "" || f.Max != "" || f.Sort != "" }
-
-// apply filters items and, when asked, sorts them by price. The sort is
-// stable, so items with the same price keep their newest-first order.
-func (f priceFilter) apply(items []*Item) []*Item {
-	out := items[:0:0]
-	for _, it := range items {
-		switch {
-		case f.Show == "free" && it.PriceCents != 0,
-			f.Show == "paid" && it.PriceCents == 0,
-			f.maxCents >= 0 && it.PriceCents > f.maxCents:
-			continue
-		}
-		out = append(out, it)
-	}
-	switch f.Sort {
-	case "price_asc":
-		slices.SortStableFunc(out, func(a, b *Item) int { return cmp.Compare(a.PriceCents, b.PriceCents) })
-	case "price_desc":
-		slices.SortStableFunc(out, func(a, b *Item) int { return cmp.Compare(b.PriceCents, a.PriceCents) })
-	}
-	return out
 }
 
 func formatPriceOrFree(cents int64) string {

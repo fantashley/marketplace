@@ -78,13 +78,13 @@ func TestPriceFilter(t *testing.T) {
 		{"show=bogus&sort=bogus&max=abc", []int64{1, 2, 3, 4, 5}},
 	} {
 		q, _ := url.ParseQuery(tc.query)
-		if got := ids(parsePriceFilter(q).apply(items())); !equalIDs(got, tc.want) {
+		if got := ids(parseListFilter(q, defaultCategories).apply(items())); !equalIDs(got, tc.want) {
 			t.Errorf("%q: got %v, want %v", tc.query, got, tc.want)
 		}
 	}
 	// An invalid max is dropped rather than echoed back into the form.
 	q, _ := url.ParseQuery("max=abc")
-	if f := parsePriceFilter(q); f.Max != "" || f.active() {
+	if f := parseListFilter(q, defaultCategories); f.Max != "" || f.active() {
 		t.Errorf("invalid max kept: %+v", f)
 	}
 }

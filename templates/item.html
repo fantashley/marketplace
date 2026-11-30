@@ -11,6 +11,8 @@
 
   <h1>{{.Title}}</h1>
   <div class="tags">{{template "priceTag" .}}{{template "modeTag" .}}{{template "handoffTag" .}}</div>
+  {{if or .Category .Tags}}<p class="item-tags">{{with .Category}}<a class="tag category" href="/?category={{.}}">{{.}}</a>{{end}}
+    {{range .Tags}}<a class="tag chip" href="/?tag={{.}}">#{{.}}</a>{{end}}</p>{{end}}
   {{if .PriceCents}}<p class="price-line"><strong>{{.Price}}</strong>{{with $.Data.PaymentNote}}<span class="muted"> · {{linkify .}}</span>{{end}}</p>{{end}}
   {{if .Description}}<p class="desc">{{linkify .Description}}</p>{{end}}
 

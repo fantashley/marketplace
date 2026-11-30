@@ -50,6 +50,10 @@ type Config struct {
 	// PaymentNote tells people how to pay for priced items ("Venmo @me or
 	// cash at pickup"). The app itself never handles money.
 	PaymentNote string
+	// AnthropicAPIKey turns on AI categories and tags (categorize.go).
+	AnthropicAPIKey string
+	// Categories items are sorted into; defaultCategories when unset.
+	Categories []string
 }
 
 type App struct {
@@ -65,6 +69,10 @@ type App struct {
 	outboxKick chan struct{}
 
 	peerUID func(net.Conn) (uint32, error) // admin socket peer lookup; swapped out in tests
+
+	categories  []string
+	categorizer categorizer // nil = AI categories off; swapped out in tests
+	aiKick      chan struct{}
 }
 
 func env(key, def string) string {
@@ -121,6 +129,8 @@ func loadConfig() Config {
 	return Config{
 		AdminSocket:     env("ADMIN_SOCKET", ""),
 		PaymentNote:     env("PAYMENT_NOTE", ""),
+		AnthropicAPIKey: secret("ANTHROPIC_API_KEY"),
+		Categories:      parseCategories(env("CATEGORIES", "")),
 		AdminSocketUIDs: socketUIDs,
 		NewItemsDelay:   delay,
 		OpenSignup:      openSignup,
@@ -183,6 +193,10 @@ func main() {
 	defer stop()
 	go app.backgroundLoop(ctx)
 	go app.outboxLoop(ctx)
+	go app.categorizeLoop(ctx)
+	if app.categorizer != nil {
+		log.Printf("AI categories on (%s); categories: %s", aiCategorizerModel, strings.Join(app.categories, ", "))
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -234,6 +248,14 @@ func newApp(cfg Config) *App {
 	}
 	a.send = a.deliver
 	a.peerUID = peerCredUID
+	a.categories = cfg.Categories
+	if len(a.categories) == 0 {
+		a.categories = defaultCategories
+	}
+	a.aiKick = make(chan struct{}, 1)
+	if cfg.AnthropicAPIKey != "" {
+		a.categorizer = newClaudeCategorizer(cfg.AnthropicAPIKey)
+	}
 	return a
 }
 

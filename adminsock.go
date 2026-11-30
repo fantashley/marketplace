@@ -208,11 +208,19 @@ type itemJSON struct {
 	AvailableFrom      string  `json:"available_from"`
 	// Price is "Free" or like "$80"; it can be sent back as the "price"
 	// field unchanged. PriceCents is the same as a number.
-	Price      string      `json:"price"`
-	PriceCents int64       `json:"price_cents"`
-	CreatedAt  time.Time   `json:"created_at"`
-	Photos     []photoJSON `json:"photos"`
-	Warning    string      `json:"warning,omitempty"`
+	Price      string `json:"price"`
+	PriceCents int64  `json:"price_cents"`
+	// Category and Tags, each with its source: "ai" (picked automatically,
+	// or "" while not done yet) or "manual" (set by an admin). Send
+	// category/tags only to set them by hand; leave them out to keep them
+	// automatic.
+	Category       string      `json:"category"`
+	CategorySource string      `json:"category_source"`
+	Tags           []string    `json:"tags"`
+	TagsSource     string      `json:"tags_source"`
+	CreatedAt      time.Time   `json:"created_at"`
+	Photos         []photoJSON `json:"photos"`
+	Warning        string      `json:"warning,omitempty"`
 }
 
 func (a *App) toJSON(it *Item) itemJSON {
@@ -221,6 +229,8 @@ func (a *App) toJSON(it *Item) itemJSON {
 		Mode: it.Mode, Status: it.Status, Handoff: it.Handoff, HandoffNote: it.HandoffNote,
 		AvailableFrom: it.AvailableFrom, CreatedAt: it.CreatedAt, Photos: []photoJSON{},
 		Price: it.Price(), PriceCents: it.PriceCents,
+		Category: it.Category, CategorySource: source(it.CategoryManual, it.Category != ""),
+		Tags: append([]string{}, it.Tags...), TagsSource: source(it.TagsManual, len(it.Tags) > 0),
 	}
 	if !it.LotteryEndsAt.IsZero() {
 		t := it.LotteryEndsAt
@@ -338,4 +348,14 @@ func parseItemBody(w http.ResponseWriter, r *http.Request) (status int, msg stri
 	default:
 		return http.StatusBadRequest, "Upload failed (too large?)."
 	}
+}
+
+func source(manual, set bool) string {
+	switch {
+	case manual:
+		return "manual"
+	case set:
+		return "ai"
+	}
+	return ""
 }

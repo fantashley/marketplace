@@ -35,6 +35,14 @@ unless you give them a price; payment happens outside the app.
   `PAYMENT_NOTE` ("Venmo @you or cash at pickup") is shown on priced items and
   in the winner email; the app never handles money. Friends can filter the home
   page to free or for-sale items, set a max price, and sort by price.
+- **Categories and tags** (optional, needs an Anthropic API key): Claude puts each
+  item in a category from a fixed list (Books, Electronics, Kitchen…) and gives it
+  a few tags (`programming`, `fiction`, `monitor`…), reusing tags already in use.
+  Friends filter by category and tag chips on the home page. An admin can set
+  either by hand on the item form, and Claude then leaves it alone. Item titles
+  and descriptions are sent to Anthropic's API. Claude is only called for an item
+  that is new or whose title or description changed (failures back off, up to 6
+  hours), so an idle site makes no API calls.
 - **Local admin socket** (optional, Linux): a script or coding agent on the
   same host can draft and edit items over a Unix socket, without signing in.
   See [Admin socket](#admin-socket).
@@ -65,6 +73,8 @@ printed to the log.
 | `MAIL_RATE` | `2` | Max emails per second. Resend allows 10/s per team, shared by every app using the account |
 | `OPEN_SIGNUP` | `false` | Let anyone with an email sign in, ignoring the invite list |
 | `PAYMENT_NOTE` | | How people pay for priced items, e.g. `Venmo @you or cash at pickup` |
+| `ANTHROPIC_API_KEY` / `_FILE` | | Turns on AI categories and tags (Claude Opus 5.5, low effort) |
+| `CATEGORIES` | built-in list | Comma-separated categories; `Other` is always added |
 | `ADMIN_SOCKET` | | Path of the [admin socket](#admin-socket); empty = off |
 | `ADMIN_SOCKET_UIDS` | | Comma-separated uids allowed on the admin socket (required with `ADMIN_SOCKET`) |
 | `MAIL_FROM` | | e.g. `Free Stuff <stuff@mail.example.com>` |
@@ -93,6 +103,12 @@ be saved) or `{"error": ...}`.
 
 `price` takes `80`, `$79.99`, `1,200`, or blank/`Free`; `GET` returns it in the same
 form (plus `price_cents`), so it can be sent back unchanged.
+
+`category` (one of the categories) and `tags` (comma separated) set those by hand.
+Leave them out, or send `category=auto`, to let Claude pick them. `GET` returns
+`category`, `tags`, and `category_source`/`tags_source` (`ai`, `manual`, or empty
+while not categorized yet); send `category`/`tags` back only if their source is
+`manual`.
 
 When editing a lottery, leave `lottery_hours` out to keep its deadline: sending
 it restarts the lottery that many hours from now. (`GET` shows the window as

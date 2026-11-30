@@ -49,10 +49,24 @@ CREATE TABLE IF NOT EXISTS items (
 	handoff_note TEXT NOT NULL DEFAULT '',
 	available_from TEXT NOT NULL DEFAULT '', -- YYYY-MM-DD; claimable now, handed off from this date
 	price_cents INTEGER NOT NULL DEFAULT 0 CHECK (price_cents >= 0), -- 0 = free; paid outside the app
+	category TEXT NOT NULL DEFAULT '',         -- '' = not categorized yet
+	category_manual INTEGER NOT NULL DEFAULT 0, -- set by an admin; the AI leaves it alone
+	tags_manual INTEGER NOT NULL DEFAULT 0,     -- tags set by an admin; ditto
+	ai_hash TEXT NOT NULL DEFAULT '',          -- input the AI last categorized; '' = due
+	ai_attempts INTEGER NOT NULL DEFAULT 0,    -- consecutive failures, for backoff
+	ai_next_at INTEGER NOT NULL DEFAULT 0,     -- don't retry before this
+	ai_fail_hash TEXT NOT NULL DEFAULT '',     -- the inputs ai_attempts/ai_next_at are about
+	ai_rev INTEGER NOT NULL DEFAULT 0,         -- random, new on create and every edit; guards the AI's writes
 	published_at INTEGER,          -- first time it became visible
 	notified INTEGER NOT NULL DEFAULT 0, -- included in a new-items email yet?
 	created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS item_tags (
+	item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+	tag TEXT NOT NULL,
+	PRIMARY KEY (item_id, tag)
+);
+CREATE INDEX IF NOT EXISTS item_tags_tag ON item_tags(tag);
 CREATE TABLE IF NOT EXISTS photos (
 	id INTEGER PRIMARY KEY,
 	item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
@@ -96,6 +110,14 @@ var addedColumns = []struct{ table, column, def string }{
 	{"users", "notify_replies", "INTEGER NOT NULL DEFAULT 1"},
 	{"items", "lottery_secs", "INTEGER NOT NULL DEFAULT 0"},
 	{"items", "price_cents", "INTEGER NOT NULL DEFAULT 0 CHECK (price_cents >= 0)"},
+	{"items", "category", "TEXT NOT NULL DEFAULT ''"},
+	{"items", "category_manual", "INTEGER NOT NULL DEFAULT 0"},
+	{"items", "tags_manual", "INTEGER NOT NULL DEFAULT 0"},
+	{"items", "ai_hash", "TEXT NOT NULL DEFAULT ''"},
+	{"items", "ai_attempts", "INTEGER NOT NULL DEFAULT 0"},
+	{"items", "ai_next_at", "INTEGER NOT NULL DEFAULT 0"},
+	{"items", "ai_fail_hash", "TEXT NOT NULL DEFAULT ''"},
+	{"items", "ai_rev", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 func migrate(db *sql.DB) error {
@@ -178,29 +200,33 @@ type Comment struct {
 func (c Comment) Display() string { return displayName(c.Name, c.Email) }
 
 type Item struct {
-	ID            int64
-	Title         string
-	Description   string
-	Mode          string
-	Status        string
-	LotteryEndsAt time.Time
-	WinnerID      int64
-	WinnerName    string
-	WinnerEmail   string
-	PickedUp      bool
-	Handoff       string // flexible | pickup | dropoff
-	HandoffNote   string
-	AvailableFrom string // YYYY-MM-DD or ""
-	CreatedAt     time.Time
-	Photos        []Photo
-	RequestCount  int
-	CommentCount  int
-	LotterySecs   int64
-	PriceCents    int64 // 0 = free
-	Mine          bool  // current user has requested / entered
-	MyNote        string
-	Requests      []Request // populated on the item page
-	Comments      []Comment // populated on the item page
+	ID             int64
+	Title          string
+	Description    string
+	Mode           string
+	Status         string
+	LotteryEndsAt  time.Time
+	WinnerID       int64
+	WinnerName     string
+	WinnerEmail    string
+	PickedUp       bool
+	Handoff        string // flexible | pickup | dropoff
+	HandoffNote    string
+	AvailableFrom  string // YYYY-MM-DD or ""
+	CreatedAt      time.Time
+	Photos         []Photo
+	RequestCount   int
+	CommentCount   int
+	LotterySecs    int64
+	PriceCents     int64    // 0 = free
+	Category       string   // '' = not categorized yet
+	CategoryManual bool     // set by an admin, not the AI
+	Tags           []string // sorted
+	TagsManual     bool
+	Mine           bool // current user has requested / entered
+	MyNote         string
+	Requests       []Request // populated on the item page
+	Comments       []Comment // populated on the item page
 }
 
 func (i *Item) Cover() string {
@@ -256,6 +282,7 @@ SELECT i.id, i.title, i.description, i.mode, i.status, COALESCE(i.lottery_ends_a
 	COALESCE(i.winner_id,0), COALESCE(u.name,''), COALESCE(u.email,''), i.picked_up, i.handoff, i.handoff_note, i.available_from, i.created_at,
 	(SELECT COUNT(*) FROM requests r WHERE r.item_id=i.id),
 	(SELECT COUNT(*) FROM comments c WHERE c.item_id=i.id), i.lottery_secs, i.price_cents,
+	i.category, i.category_manual, i.tags_manual,
 	COALESCE((SELECT r.note FROM requests r WHERE r.item_id=i.id AND r.user_id=?), char(0))
 FROM items i LEFT JOIN users u ON u.id=i.winner_id`
 
@@ -264,7 +291,8 @@ func scanItem(sc interface{ Scan(...any) error }) (*Item, error) {
 	var ends, created int64
 	if err := sc.Scan(&it.ID, &it.Title, &it.Description, &it.Mode, &it.Status, &ends,
 		&it.WinnerID, &it.WinnerName, &it.WinnerEmail, &it.PickedUp, &it.Handoff, &it.HandoffNote, &it.AvailableFrom, &created,
-		&it.RequestCount, &it.CommentCount, &it.LotterySecs, &it.PriceCents, &it.MyNote); err != nil {
+		&it.RequestCount, &it.CommentCount, &it.LotterySecs, &it.PriceCents,
+		&it.Category, &it.CategoryManual, &it.TagsManual, &it.MyNote); err != nil {
 		return nil, err
 	}
 	it.LotteryEndsAt, it.CreatedAt = unix(ends), unix(created)
@@ -317,7 +345,25 @@ func (a *App) listItems(viewerID int64, where string, args ...any) ([]*Item, err
 			it.Photos = append(it.Photos, p)
 		}
 	}
-	return items, prow.Err()
+	if err := prow.Err(); err != nil {
+		return nil, err
+	}
+	trow, err := a.db.Query(`SELECT item_id, tag FROM item_tags ORDER BY item_id, tag`)
+	if err != nil {
+		return nil, err
+	}
+	defer trow.Close()
+	for trow.Next() {
+		var itemID int64
+		var tag string
+		if err := trow.Scan(&itemID, &tag); err != nil {
+			return nil, err
+		}
+		if it := byID[itemID]; it != nil {
+			it.Tags = append(it.Tags, tag)
+		}
+	}
+	return items, trow.Err()
 }
 
 func (a *App) getItem(viewerID, id int64) (*Item, error) {

@@ -21,6 +21,16 @@
   <label>Price <span class="muted">(optional)</span>
     <input name="price" inputmode="decimal" maxlength="12" value="{{.PriceInput}}" placeholder="Free" class="narrow">
     <span class="muted small">Leave blank for free. People pay you outside the app.</span></label>
+  <label>Category
+    <select name="category">
+      <option value="">Auto{{if and .Category (not .CategoryManual)}} (now: {{.Category}}){{end}}</option>
+      {{range $.Data.Categories}}<option value="{{.}}" {{if eq . $.Data.SelectedCategory}}selected{{end}}>{{.}}</option>{{end}}
+      {{with $.Data.LegacyCategory}}<option value="{{.}}" selected>{{.}} (no longer in the list)</option>{{end}}
+    </select></label>
+  <label>Tags <span class="muted">(optional, comma separated)</span>
+    <input name="tags" maxlength="200" value="{{if .TagsManual}}{{join .Tags ", "}}{{end}}"
+      placeholder="{{if and .Tags (not .TagsManual)}}Auto: {{join .Tags ", "}}{{else}}Auto{{end}}">
+    <span class="muted small">Leave blank to have them picked for you, e.g. "programming" for a tech book.</span></label>
 
   <fieldset>
     <legend>How do people get it?</legend>
