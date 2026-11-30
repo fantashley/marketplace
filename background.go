@@ -161,6 +161,12 @@ func (a *App) notifyWinner(itemID, userID int64, headline string) {
 	if it.AvailableLater() {
 		body += "\nAvailable from: " + it.AvailableLong() + " (I'm still using it until then)"
 	}
+	if it.PriceCents > 0 {
+		body += "\nPrice: " + it.Price()
+		if a.cfg.PaymentNote != "" {
+			body += "\nHow to pay: " + a.cfg.PaymentNote
+		}
+	}
 	body += fmt.Sprintf("\n\n%s/items/%d\n\nReply to this email or message me to sort out the handoff. "+
 		"If you don't want it after all, tap \"Give it back\" on the item page so it goes to someone else.\n",
 		a.cfg.BaseURL, itemID)
@@ -216,7 +222,7 @@ func (a *App) sendNewItemDigest(now time.Time) {
 		if it.AvailableLater() {
 			avail = " · available from " + it.AvailableShort()
 		}
-		fmt.Fprintf(&list, "• %s\n  %s · %s%s\n  %s/items/%d\n\n", it.Title, a.modeSummary(it), it.HandoffLabel(), avail, a.cfg.BaseURL, it.ID)
+		fmt.Fprintf(&list, "• %s\n  %s · %s · %s%s\n  %s/items/%d\n\n", it.Title, it.Price(), a.modeSummary(it), it.HandoffLabel(), avail, a.cfg.BaseURL, it.ID)
 	}
 	var subject string
 	if len(items) == 1 {

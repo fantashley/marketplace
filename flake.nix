@@ -121,6 +121,16 @@
               };
             };
 
+            paymentNote = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              example = "Venmo @you or cash at pickup";
+              description = ''
+                How people pay for items that have a price. Shown on priced items
+                and in the email to whoever gets one. The app never handles money.
+              '';
+            };
+
             adminSocketUids = mkOption {
               type = types.listOf types.ints.u32;
               default = [ ];
@@ -177,6 +187,8 @@
               }
               // lib.optionalAttrs (cfg.mail.smtp.username != null) { SMTP_USERNAME = cfg.mail.smtp.username; }
               // lib.optionalAttrs (cfg.mail.smtp.passwordFile != null) { SMTP_PASSWORD_FILE = "%d/smtp_password"; }
+              # systemd expands %-specifiers in Environment=; %% is a literal %.
+              // lib.optionalAttrs (cfg.paymentNote != null) { PAYMENT_NOTE = lib.replaceStrings [ "%" ] [ "%%" ] cfg.paymentNote; }
               // lib.optionalAttrs (cfg.adminSocketUids != [ ]) {
                 ADMIN_SOCKET = "/run/marketplace/admin.sock";
                 ADMIN_SOCKET_UIDS = lib.concatMapStringsSep "," toString cfg.adminSocketUids;

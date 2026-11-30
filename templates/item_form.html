@@ -18,6 +18,9 @@
 
   <label>Title <input name="title" required maxlength="120" value="{{.Title}}" placeholder="IKEA Kallax shelf"></label>
   <label>Description <textarea name="description" rows="4" placeholder="Condition, size, quirks…">{{.Description}}</textarea></label>
+  <label>Price <span class="muted">(optional)</span>
+    <input name="price" inputmode="decimal" maxlength="12" value="{{.PriceInput}}" placeholder="Free" class="narrow">
+    <span class="muted small">Leave blank for free. People pay you outside the app.</span></label>
 
   <fieldset>
     <legend>How do people get it?</legend>

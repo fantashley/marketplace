@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,9 @@ func (a *App) home(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
+	f := parsePriceFilter(r.URL.Query())
+	anyPriced := slices.ContainsFunc(items, func(it *Item) bool { return it.PriceCents > 0 })
+	items = f.apply(items)
 	var open, claimed, hidden []*Item
 	for _, it := range items {
 		switch it.Status {
@@ -46,7 +50,8 @@ func (a *App) home(w http.ResponseWriter, r *http.Request) {
 			hidden = append(hidden, it)
 		}
 	}
-	a.render(w, r, "home.html", "", map[string]any{"Open": open, "Claimed": claimed, "Hidden": hidden})
+	a.render(w, r, "home.html", "", map[string]any{"Open": open, "Claimed": claimed, "Hidden": hidden,
+		"Filter": f, "ShowFilter": anyPriced || f.active()})
 }
 
 func (a *App) minePage(w http.ResponseWriter, r *http.Request) {
@@ -76,18 +81,32 @@ func (a *App) itemPage(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
-	a.render(w, r, "item.html", it.Title, map[string]any{"Item": it, "IsWinner": it.WinnerID == u.ID})
+	a.render(w, r, "item.html", it.Title, map[string]any{"Item": it, "IsWinner": it.WinnerID == u.ID, "PaymentNote": a.cfg.PaymentNote})
 }
 
 func (a *App) claim(w http.ResponseWriter, r *http.Request) {
 	u, id := currentUser(r), pathID(r)
-	res, err := a.db.Exec(`UPDATE items SET status='claimed', winner_id=?, claimed_at=? WHERE id=? AND status='open' AND mode='fcfs'`,
-		u.ID, time.Now().Unix(), id)
+	// The claim button carries the price the person saw; if it has changed
+	// since, they confirm the new price instead of claiming at it unseen.
+	seen, ok := seenPrice(r)
+	if !ok {
+		a.setFlash(w, "Take another look, then claim it if you still want it.")
+		http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
+		return
+	}
+	res, err := a.db.Exec(`UPDATE items SET status='claimed', winner_id=?, claimed_at=? WHERE id=? AND status='open' AND mode='fcfs'
+		AND price_cents=?`, u.ID, time.Now().Unix(), id, seen)
 	if err != nil {
 		a.serverError(w, err)
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		var now int64
+		if a.db.QueryRow(`SELECT price_cents FROM items WHERE id=? AND status='open'`, id).Scan(&now) == nil && now != seen {
+			a.setFlash(w, "The price changed to "+formatPriceOrFree(now)+". Take another look, then claim it if you still want it.")
+			http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
+			return
+		}
 		a.setFlash(w, "Too late — someone else got it first.")
 	} else {
 		a.setFlash(w, "It's yours! I'll be in touch about the handoff.")
@@ -108,13 +127,36 @@ func (a *App) enter(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
 		return
 	}
+	seen, ok := seenPrice(r)
+	if !ok {
+		a.setFlash(w, "Take another look, then enter if you still want it.")
+		http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
+		return
+	}
 	note := strings.TrimSpace(r.FormValue("note"))
 	if len(note) > 500 {
 		note = note[:500]
 	}
-	if _, err := a.db.Exec(`INSERT INTO requests(item_id, user_id, note, created_at) VALUES(?,?,?,?)
-		ON CONFLICT(item_id, user_id) DO UPDATE SET note=excluded.note`, id, u.ID, note, time.Now().Unix()); err != nil {
+	// The eligibility and price checks are part of the insert, so a price
+	// change committed after the read above can't slip in between.
+	now := time.Now().Unix()
+	res, err := a.db.Exec(`INSERT INTO requests(item_id, user_id, note, created_at)
+		SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM items WHERE id=? AND status='open' AND price_cents=?
+			AND (mode='pick' OR (mode='lottery' AND lottery_ends_at>?)))
+		ON CONFLICT(item_id, user_id) DO UPDATE SET note=excluded.note`, id, u.ID, note, now, id, seen, now)
+	if err != nil {
 		a.serverError(w, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var price int64
+		// Only an open item's price; a hidden item's mustn't leak out.
+		if a.db.QueryRow(`SELECT price_cents FROM items WHERE id=? AND status='open'`, id).Scan(&price) == nil && price != seen {
+			a.setFlash(w, "The price changed to "+formatPriceOrFree(price)+". Take another look, then enter if you still want it.")
+		} else {
+			a.setFlash(w, "This item isn't taking requests right now.")
+		}
+		http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
 		return
 	}
 	if it.Mode == "lottery" {
@@ -169,6 +211,7 @@ type itemForm struct {
 	Title, Description, Mode, Status, Handoff, HandoffNote, AvailableFrom string
 	EndsAt                                                                time.Time // zero = unchanged
 	LotterySecs                                                           int64     // window length chosen with EndsAt
+	PriceCents                                                            int64     // 0 = free
 }
 
 func parseItemForm(r *http.Request) (itemForm, error) {
@@ -189,6 +232,11 @@ func parseItemForm(r *http.Request) (itemForm, error) {
 	if f.Title == "" {
 		return f, errors.New("Title is required.")
 	}
+	price, err := parsePrice(r.FormValue("price"))
+	if err != nil {
+		return f, err
+	}
+	f.PriceCents = price
 	if f.Mode != "fcfs" && f.Mode != "lottery" && f.Mode != "pick" {
 		return f, errors.New("Pick how people claim it.")
 	}
@@ -242,8 +290,8 @@ func (a *App) createItem(w http.ResponseWriter, r *http.Request) {
 	if f.Status == "open" {
 		published = now
 	}
-	res, err := a.db.Exec(`INSERT INTO items(title, description, mode, lottery_ends_at, lottery_secs, status, handoff, handoff_note, available_from, published_at, created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, f.Title, f.Description, f.Mode, ends, f.LotterySecs, f.Status, f.Handoff, f.HandoffNote, f.AvailableFrom, published, now)
+	res, err := a.db.Exec(`INSERT INTO items(title, description, mode, lottery_ends_at, lottery_secs, status, handoff, handoff_note, available_from, price_cents, published_at, created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, f.Title, f.Description, f.Mode, ends, f.LotterySecs, f.Status, f.Handoff, f.HandoffNote, f.AvailableFrom, f.PriceCents, published, now)
 	if err != nil {
 		a.failServer(w, r, err)
 		return
@@ -297,11 +345,13 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	var curEnds, curSecs int64
+	var curEnds, curSecs, curPrice int64
 	var curStatus string
 	var notified bool
-	if err := tx.QueryRow(`SELECT COALESCE(lottery_ends_at,0), lottery_secs, status, notified FROM items WHERE id=?`, id).
-		Scan(&curEnds, &curSecs, &curStatus, &notified); errors.Is(err, sql.ErrNoRows) {
+	var requests int
+	if err := tx.QueryRow(`SELECT COALESCE(lottery_ends_at,0), lottery_secs, status, notified, price_cents,
+		(SELECT COUNT(*) FROM requests r WHERE r.item_id=items.id) FROM items WHERE id=?`, id).
+		Scan(&curEnds, &curSecs, &curStatus, &notified, &curPrice, &requests); errors.Is(err, sql.ErrNoRows) {
 		if wantsJSON(r) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "No such item."})
 		} else {
@@ -310,6 +360,16 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if err != nil {
 		a.failServer(w, r, err)
+		return
+	}
+	// The price is what people agreed to: fixed once someone has it, and
+	// only lowered (never raised) while people are entered or requesting.
+	switch {
+	case f.PriceCents != curPrice && curStatus == "claimed":
+		a.fail(w, r, http.StatusConflict, "Someone has this at "+formatPriceOrFree(curPrice)+", so its price can't change.", editURL)
+		return
+	case f.PriceCents > curPrice && requests > 0:
+		a.fail(w, r, http.StatusConflict, "People have already entered or asked at "+formatPriceOrFree(curPrice)+". You can lower the price, but not raise it.", editURL)
 		return
 	}
 	now := time.Now()
@@ -346,10 +406,10 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 	}
 	// The CASE is a second guard: an item that is claimed when the write lands
 	// stays claimed, whatever was read above.
-	_, err = tx.Exec(`UPDATE items SET title=?, description=?, mode=?, lottery_ends_at=?, lottery_secs=?, handoff=?, handoff_note=?, available_from=?,
+	_, err = tx.Exec(`UPDATE items SET title=?, description=?, mode=?, lottery_ends_at=?, lottery_secs=?, handoff=?, handoff_note=?, available_from=?, price_cents=?,
 		status=CASE WHEN status='claimed' THEN 'claimed' ELSE ? END,
 		published_at=CASE WHEN ? IS NOT NULL THEN ? ELSE published_at END
-		WHERE id=?`, f.Title, f.Description, f.Mode, ends, secs, f.Handoff, f.HandoffNote, f.AvailableFrom,
+		WHERE id=?`, f.Title, f.Description, f.Mode, ends, secs, f.Handoff, f.HandoffNote, f.AvailableFrom, f.PriceCents,
 		status, publishedAt, publishedAt, id)
 	if err == nil {
 		err = tx.Commit()

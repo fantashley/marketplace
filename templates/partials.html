@@ -3,7 +3,7 @@
   <div class="thumb">{{with .Cover}}<img src="/photos/{{.}}" alt="" loading="lazy">{{else}}<span>📦</span>{{end}}</div>
   <div class="card-body">
     <h3>{{.Title}}</h3>
-    <div class="tags">{{template "modeTag" .}}{{template "handoffTag" .}}{{if .CommentCount}}<span class="tag">💬 {{.CommentCount}}</span>{{end}}</div>
+    <div class="tags">{{template "priceTag" .}}{{template "modeTag" .}}{{template "handoffTag" .}}{{if .CommentCount}}<span class="tag">💬 {{.CommentCount}}</span>{{end}}</div>
   </div>
 </a>
 {{end}}
@@ -20,4 +20,8 @@
 {{- if .AvailableLater}}<span class="tag later">📅 Ready {{.AvailableShort}}</span>{{end}}
 {{- if eq .Handoff "pickup"}}<span class="tag pickup">🚚 Must pick up</span>
 {{- else if eq .Handoff "dropoff"}}<span class="tag dropoff">📬 I can drop off</span>{{end}}
+{{end}}
+
+{{define "priceTag"}}
+{{- if .PriceCents}}<span class="tag price">{{.Price}}</span>{{else}}<span class="tag free">Free</span>{{end}}
 {{end}}

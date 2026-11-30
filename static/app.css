@@ -136,3 +136,13 @@ label.radio input { margin-top: 4px; width: 18px; height: 18px; flex: none; acce
 .tag.poster { background: var(--accent-soft); color: var(--accent); }
 .comment-form { margin-top: 12px; }
 .comment-form button { align-self: flex-end; }
+
+/* prices */
+.tag.price { background: var(--accent-soft); color: var(--accent); }
+.tag.free { background: var(--fcfs); color: var(--fcfs-text); }
+.price-line { font-size: 1.25rem; margin: 8px 0; }
+.price-line .muted { font-size: 1rem; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; margin: 0 0 16px; }
+.filters label { font-size: .875rem; }
+.filters select, .filters input { margin-top: 4px; }
+select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); display: block; }

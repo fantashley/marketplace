@@ -202,13 +202,17 @@ type itemJSON struct {
 	LotteryEndsAt *time.Time `json:"lottery_ends_at"`
 	// Read-only, and deliberately not named like the lottery_hours input:
 	// sending a length back would restart the lottery from now.
-	LotteryWindowHours float64     `json:"lottery_window_hours,omitempty"`
-	Handoff            string      `json:"handoff"`
-	HandoffNote        string      `json:"handoff_note"`
-	AvailableFrom      string      `json:"available_from"`
-	CreatedAt          time.Time   `json:"created_at"`
-	Photos             []photoJSON `json:"photos"`
-	Warning            string      `json:"warning,omitempty"`
+	LotteryWindowHours float64 `json:"lottery_window_hours,omitempty"`
+	Handoff            string  `json:"handoff"`
+	HandoffNote        string  `json:"handoff_note"`
+	AvailableFrom      string  `json:"available_from"`
+	// Price is "Free" or like "$80"; it can be sent back as the "price"
+	// field unchanged. PriceCents is the same as a number.
+	Price      string      `json:"price"`
+	PriceCents int64       `json:"price_cents"`
+	CreatedAt  time.Time   `json:"created_at"`
+	Photos     []photoJSON `json:"photos"`
+	Warning    string      `json:"warning,omitempty"`
 }
 
 func (a *App) toJSON(it *Item) itemJSON {
@@ -216,6 +220,7 @@ func (a *App) toJSON(it *Item) itemJSON {
 		ID: it.ID, URL: a.cfg.BaseURL + itemURL(it.ID), Title: it.Title, Description: it.Description,
 		Mode: it.Mode, Status: it.Status, Handoff: it.Handoff, HandoffNote: it.HandoffNote,
 		AvailableFrom: it.AvailableFrom, CreatedAt: it.CreatedAt, Photos: []photoJSON{},
+		Price: it.Price(), PriceCents: it.PriceCents,
 	}
 	if !it.LotteryEndsAt.IsZero() {
 		t := it.LotteryEndsAt

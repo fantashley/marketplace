@@ -1,7 +1,8 @@
 # marketplace
 
 A small, mobile-friendly giveaway site for friends. Post things you're getting
-rid of with photos and descriptions, and friends claim them. Everything is free.
+rid of with photos and descriptions, and friends claim them. Items are free
+unless you give them a price; payment happens outside the app.
 
 - **Per-item claiming**: 🎲 *lottery* (people enter until a deadline, then a
   random draw picks the winner; with no entrants the item falls back to first
@@ -30,6 +31,10 @@ rid of with photos and descriptions, and friends claim them. Everything is free.
 - **Handoffs checklist** (Admin → Handoffs): claimed items grouped by person,
   with a tick box for each handoff.
 - **Hidden drafts**: draft several items, then publish them together.
+- **Prices** (optional): leave the price blank for free, or set one. A site-wide
+  `PAYMENT_NOTE` ("Venmo @you or cash at pickup") is shown on priced items and
+  in the winner email; the app never handles money. Friends can filter the home
+  page to free or for-sale items, set a max price, and sort by price.
 - **Local admin socket** (optional, Linux): a script or coding agent on the
   same host can draft and edit items over a Unix socket, without signing in.
   See [Admin socket](#admin-socket).
@@ -59,6 +64,7 @@ printed to the log.
 | `NEW_ITEMS_DELAY` | `10m` | Quiet period before the new-items email |
 | `MAIL_RATE` | `2` | Max emails per second. Resend allows 10/s per team, shared by every app using the account |
 | `OPEN_SIGNUP` | `false` | Let anyone with an email sign in, ignoring the invite list |
+| `PAYMENT_NOTE` | | How people pay for priced items, e.g. `Venmo @you or cash at pickup` |
 | `ADMIN_SOCKET` | | Path of the [admin socket](#admin-socket); empty = off |
 | `ADMIN_SOCKET_UIDS` | | Comma-separated uids allowed on the admin socket (required with `ADMIN_SOCKET`) |
 | `MAIL_FROM` | | e.g. `Free Stuff <stuff@mail.example.com>` |
@@ -78,12 +84,15 @@ and sign-in are unaffected.
 | `GET /admin/items` | All items, including hidden ones |
 | `GET /admin/items/{id}` | One item |
 | `POST /admin/items` | Create an item (same fields as the web form, multipart with `photos` files, or url-encoded) |
-| `POST /admin/items/{id}` | Edit an item. Send every field: an edit replaces them all. New `photos` are added |
+| `POST /admin/items/{id}` | Edit an item. Send every field: an edit replaces them all, so leaving out `price` makes the item free. New `photos` are added |
 
 Items created over the socket are always **hidden**, and edits never change an
 item's status, so nothing reaches your friends until you publish it in the web
 UI. Answers are always JSON: the item (with a `warning` if some photos couldn't
 be saved) or `{"error": ...}`.
+
+`price` takes `80`, `$79.99`, `1,200`, or blank/`Free`; `GET` returns it in the same
+form (plus `price_cents`), so it can be sent back unchanged.
 
 When editing a lottery, leave `lottery_hours` out to keep its deadline: sending
 it restarts the lottery that many hours from now. (`GET` shows the window as

@@ -47,6 +47,9 @@ type Config struct {
 	// the UIDs in AdminSocketUIDs may use it. See adminsock.go.
 	AdminSocket     string
 	AdminSocketUIDs map[uint32]bool
+	// PaymentNote tells people how to pay for priced items ("Venmo @me or
+	// cash at pickup"). The app itself never handles money.
+	PaymentNote string
 }
 
 type App struct {
@@ -117,6 +120,7 @@ func loadConfig() Config {
 	}
 	return Config{
 		AdminSocket:     env("ADMIN_SOCKET", ""),
+		PaymentNote:     env("PAYMENT_NOTE", ""),
 		AdminSocketUIDs: socketUIDs,
 		NewItemsDelay:   delay,
 		OpenSignup:      openSignup,
