@@ -11,7 +11,7 @@
 
   <h1>{{.Title}}</h1>
   <div class="tags">{{template "modeTag" .}}{{template "handoffTag" .}}</div>
-  {{if .Description}}<p class="desc">{{.Description}}</p>{{end}}
+  {{if .Description}}<p class="desc">{{linkify .Description}}</p>{{end}}
 
   <div class="handoff box">
     <strong>Handoff:</strong> {{.HandoffLabel}}
@@ -66,7 +66,7 @@
         <form method="post" action="/comments/{{.ID}}/delete" data-confirm="Delete this comment?"><button class="link small danger">Delete</button></form>
         {{end}}
       </div>
-      <p class="desc">{{.Body}}</p>
+      <p class="desc">{{linkify .Body}}</p>
     </div>
     {{else}}
     <p class="muted small">No questions yet. Ask about size, condition, or anything else; everyone can see the answers.</p>

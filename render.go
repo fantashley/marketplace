@@ -54,11 +54,12 @@ func humanAgo(t time.Time) string {
 
 func (a *App) loadTemplates() error {
 	funcs := template.FuncMap{
-		"iso":   func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-		"fmt":   func(t time.Time) string { return t.Format("Mon Jan 2, 3:04 PM MST") },
-		"until": humanUntil,
-		"ago":   humanAgo,
-		"hours": func(secs int64) string { return strconv.FormatFloat(float64(secs)/3600, 'f', -1, 64) },
+		"iso":     func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
+		"fmt":     func(t time.Time) string { return t.Format("Mon Jan 2, 3:04 PM MST") },
+		"until":   humanUntil,
+		"ago":     humanAgo,
+		"hours":   func(secs int64) string { return strconv.FormatFloat(float64(secs)/3600, 'f', -1, 64) },
+		"linkify": linkify,
 	}
 	pages, err := fs.Glob(templateFS, "templates/*.html")
 	if err != nil {
