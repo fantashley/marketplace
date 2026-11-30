@@ -1,0 +1,16 @@
+# Changelog
+
+## [0.2.0](https://github.com/fantashley/marketplace/compare/v0.1.0...v0.2.0) (2026-11-30)
+
+
+### Features
+
+* local admin socket for drafting items ([3871063](https://github.com/fantashley/marketplace/commit/38710633c91d3506c70f3e4dd7c056985060486d))
+* local admin socket for drafting items ([fe6c109](https://github.com/fantashley/marketplace/commit/fe6c10964ca3d534cd837d4836e4da1517bcbc63))
+
+
+### Bug Fixes
+
+* address low notes from the admin socket review ([5756ab4](https://github.com/fantashley/marketplace/commit/5756ab416b7fa14c1546ffb6f8c250250553f3e9))
+* **deps:** lock file maintenance ([6f0cb18](https://github.com/fantashley/marketplace/commit/6f0cb18c1fff5d60b7f8e265f0b0bfbac14ba4ff))
+* **deps:** lock file maintenance ([3d1646c](https://github.com/fantashley/marketplace/commit/3d1646c3f4f63863c36cf055fc39212f25b334a7))
