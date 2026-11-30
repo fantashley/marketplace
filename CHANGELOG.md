@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/fantashley/marketplace/compare/v0.2.0...v0.3.0) (2026-11-30)
+
+
+### Features
+
+* make links in descriptions and comments clickable ([#9](https://github.com/fantashley/marketplace/issues/9)) ([7b8e23d](https://github.com/fantashley/marketplace/commit/7b8e23d82f8f37aa2cd3f17c63679a01f0167ddc))
+
 ## [0.2.0](https://github.com/fantashley/marketplace/compare/v0.1.0...v0.2.0) (2026-11-30)
 
 
