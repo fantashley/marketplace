@@ -8,10 +8,13 @@ import (
 	"html/template"
 	"io/fs"
 	"log"
+	"maps"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,6 +43,10 @@ type Config struct {
 	// New-item emails go out once nothing new has been posted for this long,
 	// so posting ten things in a row sends one email.
 	NewItemsDelay time.Duration
+	// AdminSocket is the path of the local admin socket (empty = off); only
+	// the UIDs in AdminSocketUIDs may use it. See adminsock.go.
+	AdminSocket     string
+	AdminSocketUIDs map[uint32]bool
 }
 
 type App struct {
@@ -53,6 +60,8 @@ type App struct {
 	mailMu     sync.Mutex
 	nextMailAt time.Time
 	outboxKick chan struct{}
+
+	peerUID func(net.Conn) (uint32, error) // admin socket peer lookup; swapped out in tests
 }
 
 func env(key, def string) string {
@@ -95,15 +104,28 @@ func loadConfig() Config {
 	if err != nil || mailRate <= 0 {
 		log.Fatalf("MAIL_RATE must be a positive number of emails per second")
 	}
+	socketUIDs := map[uint32]bool{}
+	for _, s := range strings.Split(env("ADMIN_SOCKET_UIDS", ""), ",") {
+		if s = strings.TrimSpace(s); s == "" {
+			continue
+		}
+		uid, err := strconv.ParseUint(s, 10, 32)
+		if err != nil {
+			log.Fatalf("ADMIN_SOCKET_UIDS: %q isn't a numeric uid", s)
+		}
+		socketUIDs[uint32(uid)] = true
+	}
 	return Config{
-		NewItemsDelay: delay,
-		OpenSignup:    openSignup,
-		MailInterval:  time.Duration(float64(time.Second) / mailRate),
-		Addr:          env("ADDR", ":8080"),
-		BaseURL:       strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"),
-		DataDir:       env("DATA_DIR", "./data"),
-		SiteTitle:     env("SITE_TITLE", "Free Stuff"),
-		AdminEmails:   admins,
+		AdminSocket:     env("ADMIN_SOCKET", ""),
+		AdminSocketUIDs: socketUIDs,
+		NewItemsDelay:   delay,
+		OpenSignup:      openSignup,
+		MailInterval:    time.Duration(float64(time.Second) / mailRate),
+		Addr:            env("ADDR", ":8080"),
+		BaseURL:         strings.TrimRight(env("BASE_URL", "http://localhost:8080"), "/"),
+		DataDir:         env("DATA_DIR", "./data"),
+		SiteTitle:       env("SITE_TITLE", "Free Stuff"),
+		AdminEmails:     admins,
 		Mail: MailConfig{
 			From:         env("MAIL_FROM", ""),
 			ResendAPIKey: secret("RESEND_API_KEY"),
@@ -131,6 +153,14 @@ func main() {
 	if !cfg.Mail.enabled() {
 		log.Print("no mail transport configured: emails (including login links) are printed to this log instead of sent")
 	}
+	if cfg.AdminSocket != "" {
+		if !peerCredSupported {
+			log.Fatal("ADMIN_SOCKET needs Linux (it checks callers with SO_PEERCRED)")
+		}
+		if len(cfg.AdminSocketUIDs) == 0 {
+			log.Fatal("ADMIN_SOCKET_UIDS must list the uids allowed to use ADMIN_SOCKET")
+		}
+	}
 
 	app := newApp(cfg)
 	if err := os.MkdirAll(app.photoDir, 0o755); err != nil {
@@ -155,16 +185,40 @@ func main() {
 		Handler:           app.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	var adminSrv *http.Server
+	if cfg.AdminSocket != "" {
+		ln, err := listenAdminSocket(cfg.AdminSocket)
+		if err != nil {
+			log.Fatalf("admin socket: %v", err)
+		}
+		adminSrv = app.newAdminServer()
+		go func() {
+			if err := adminSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Fatalf("admin socket: %v", err)
+			}
+		}()
+		log.Printf("admin socket on %s for uids %v", cfg.AdminSocket, slices.Sorted(maps.Keys(cfg.AdminSocketUIDs)))
+	}
+	// Stop both listeners at once and let in-flight requests (e.g. a save
+	// with photos) finish within one shared grace period.
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		srv.Shutdown(shutdownCtx)
+		var wg sync.WaitGroup
+		wg.Go(func() { srv.Shutdown(shutdownCtx) })
+		if adminSrv != nil {
+			wg.Go(func() { adminSrv.Shutdown(shutdownCtx) }) // closing the listener removes the socket file
+		}
+		wg.Wait()
 	}()
 	log.Printf("listening on %s (public URL %s)", cfg.Addr, cfg.BaseURL)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-shutdownDone
 }
 
 func newApp(cfg Config) *App {
@@ -175,6 +229,7 @@ func newApp(cfg Config) *App {
 		outboxKick: make(chan struct{}, 1),
 	}
 	a.send = a.deliver
+	a.peerUID = peerCredUID
 	return a
 }
 

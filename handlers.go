@@ -218,10 +218,8 @@ func (a *App) newItemPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) createItem(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		a.setFlash(w, "Upload failed (too large?).")
-		http.Redirect(w, r, "/admin/new", http.StatusSeeOther)
+	if status, msg := parseItemBody(w, r); status != 0 {
+		a.fail(w, r, status, msg, "/admin/new")
 		return
 	}
 	f, err := parseItemForm(r)
@@ -229,9 +227,12 @@ func (a *App) createItem(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("Set how long the lottery runs.")
 	}
 	if err != nil {
-		a.setFlash(w, err.Error())
-		http.Redirect(w, r, "/admin/new", http.StatusSeeOther)
+		a.fail(w, r, http.StatusBadRequest, err.Error(), "/admin/new")
 		return
+	}
+	peer, viaSocket := socketPeer(r)
+	if viaSocket {
+		f.Status = "hidden" // the admin socket only drafts; a person publishes
 	}
 	now := time.Now().Unix()
 	var ends, published any
@@ -244,18 +245,25 @@ func (a *App) createItem(w http.ResponseWriter, r *http.Request) {
 	res, err := a.db.Exec(`INSERT INTO items(title, description, mode, lottery_ends_at, lottery_secs, status, handoff, handoff_note, available_from, published_at, created_at)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?)`, f.Title, f.Description, f.Mode, ends, f.LotterySecs, f.Status, f.Handoff, f.HandoffNote, f.AvailableFrom, published, now)
 	if err != nil {
-		a.serverError(w, err)
+		a.failServer(w, r, err)
 		return
 	}
 	id, _ := res.LastInsertId()
-	if err := a.savePhotos(r, id); err != nil {
-		a.setFlash(w, "Item saved, but: "+err.Error())
-	} else if f.Status == "open" {
-		a.setFlash(w, fmt.Sprintf("Posted! Friends get one email once you've stopped posting for %s.", a.cfg.NewItemsDelay))
-	} else {
-		a.setFlash(w, "Saved as hidden.")
+	if viaSocket {
+		log.Printf("admin socket: uid %d created item %d (hidden)", peer, id)
 	}
-	http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
+	var warning string
+	if err := a.savePhotos(r, id); err != nil {
+		warning = err.Error()
+	}
+	msg := "Saved as hidden."
+	if f.Status == "open" {
+		msg = fmt.Sprintf("Posted! Friends get one email once you've stopped posting for %s.", a.cfg.NewItemsDelay)
+	}
+	if warning != "" {
+		msg = "Item saved."
+	}
+	a.respondSaved(w, r, id, http.StatusCreated, msg, warning)
 }
 
 func (a *App) editItemPage(w http.ResponseWriter, r *http.Request) {
@@ -271,23 +279,21 @@ func (a *App) editItemPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r)
 	editURL := fmt.Sprintf("/admin/items/%d/edit", id)
-	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
-	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		a.setFlash(w, "Upload failed (too large?).")
-		http.Redirect(w, r, editURL, http.StatusSeeOther)
+	if status, msg := parseItemBody(w, r); status != 0 {
+		a.fail(w, r, status, msg, editURL)
 		return
 	}
 	f, err := parseItemForm(r)
 	if err != nil {
-		a.setFlash(w, err.Error())
-		http.Redirect(w, r, editURL, http.StatusSeeOther)
+		a.fail(w, r, http.StatusBadRequest, err.Error(), editURL)
 		return
 	}
+	peer, viaSocket := socketPeer(r)
 	// Read and write in one transaction so a claim made in between can't be
 	// overwritten (the single DB connection serializes it against claims).
 	tx, err := a.db.Begin()
 	if err != nil {
-		a.serverError(w, err)
+		a.failServer(w, r, err)
 		return
 	}
 	defer tx.Rollback()
@@ -296,13 +302,19 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 	var notified bool
 	if err := tx.QueryRow(`SELECT COALESCE(lottery_ends_at,0), lottery_secs, status, notified FROM items WHERE id=?`, id).
 		Scan(&curEnds, &curSecs, &curStatus, &notified); err != nil {
-		http.NotFound(w, r)
+		if wantsJSON(r) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "No such item."})
+		} else {
+			http.NotFound(w, r)
+		}
 		return
 	}
 	now := time.Now()
 	status := f.Status
-	if curStatus == "claimed" { // a claimed item stays claimed; the checkbox isn't shown
-		status = "claimed"
+	if curStatus == "claimed" || viaSocket {
+		// A claimed item stays claimed (the checkbox isn't shown), and the
+		// admin socket never publishes or hides anything.
+		status = curStatus
 	}
 	publishing := curStatus == "hidden" && status == "open"
 
@@ -319,8 +331,7 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 			ends = curEnds
 		}
 		if status == "open" && ends.(int64) <= now.Unix() {
-			a.setFlash(w, "That lottery's deadline has passed. Set how many hours it should run from now.")
-			http.Redirect(w, r, editURL, http.StatusSeeOther)
+			a.fail(w, r, http.StatusBadRequest, "That lottery's deadline has passed. Set how many hours it should run from now.", editURL)
 			return
 		}
 	}
@@ -341,15 +352,17 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 		err = tx.Commit()
 	}
 	if err != nil {
-		a.serverError(w, err)
+		a.failServer(w, r, err)
 		return
 	}
-	if err := a.savePhotos(r, id); err != nil {
-		a.setFlash(w, "Saved, but: "+err.Error())
-	} else {
-		a.setFlash(w, "Saved.")
+	if viaSocket {
+		log.Printf("admin socket: uid %d edited item %d", peer, id)
 	}
-	http.Redirect(w, r, itemURL(id), http.StatusSeeOther)
+	var warning string
+	if err := a.savePhotos(r, id); err != nil {
+		warning = err.Error()
+	}
+	a.respondSaved(w, r, id, http.StatusOK, "Saved.", warning)
 }
 
 var imageExt = map[string]string{"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}

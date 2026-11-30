@@ -121,6 +121,19 @@
               };
             };
 
+            adminSocketUids = mkOption {
+              type = types.listOf types.ints.u32;
+              default = [ ];
+              example = [ 1000 ];
+              description = ''
+                Local users (by uid) allowed to draft and edit items through the
+                admin socket at /run/marketplace/admin.sock, e.g. a coding agent
+                running as you on this host. Items created there are always
+                hidden until you publish them in the web UI. Empty turns the
+                socket off.
+              '';
+            };
+
             package = mkOption {
               type = types.package;
               default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
@@ -163,7 +176,11 @@
                 SMTP_PORT = toString cfg.mail.smtp.port;
               }
               // lib.optionalAttrs (cfg.mail.smtp.username != null) { SMTP_USERNAME = cfg.mail.smtp.username; }
-              // lib.optionalAttrs (cfg.mail.smtp.passwordFile != null) { SMTP_PASSWORD_FILE = "%d/smtp_password"; };
+              // lib.optionalAttrs (cfg.mail.smtp.passwordFile != null) { SMTP_PASSWORD_FILE = "%d/smtp_password"; }
+              // lib.optionalAttrs (cfg.adminSocketUids != [ ]) {
+                ADMIN_SOCKET = "/run/marketplace/admin.sock";
+                ADMIN_SOCKET_UIDS = lib.concatMapStringsSep "," toString cfg.adminSocketUids;
+              };
 
               serviceConfig = {
                 ExecStart = lib.getExe cfg.package;
@@ -192,6 +209,15 @@
                 CapabilityBoundingSet = "";
                 SystemCallFilter = [ "@system-service" ];
                 UMask = "0077";
+              }
+              // lib.optionalAttrs (cfg.adminSocketUids != [ ]) {
+                # Holds admin.sock. 0755 so the allowed users can reach it;
+                # the app checks each caller's uid. With DynamicUser, keeping
+                # the directory across restarts would move it under the
+                # root-only /run/private, so it's recreated each start.
+                RuntimeDirectory = "marketplace";
+                RuntimeDirectoryMode = "0755";
+                RuntimeDirectoryPreserve = "no";
               };
             };
           };
