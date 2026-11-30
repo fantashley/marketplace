@@ -30,6 +30,9 @@ rid of with photos and descriptions, and friends claim them. Everything is free.
 - **Handoffs checklist** (Admin → Handoffs): claimed items grouped by person,
   with a tick box for each handoff.
 - **Hidden drafts**: draft several items, then publish them together.
+- **Local admin socket** (optional, Linux): a script or coding agent on the
+  same host can draft and edit items over a Unix socket, without signing in.
+  See [Admin socket](#admin-socket).
 
 A single Go binary with SQLite (pure Go, no cgo). Templates and assets are
 embedded. Photos are resized in the browser before upload, which also fixes
@@ -56,9 +59,44 @@ printed to the log.
 | `NEW_ITEMS_DELAY` | `10m` | Quiet period before the new-items email |
 | `MAIL_RATE` | `2` | Max emails per second. Resend allows 10/s per team, shared by every app using the account |
 | `OPEN_SIGNUP` | `false` | Let anyone with an email sign in, ignoring the invite list |
+| `ADMIN_SOCKET` | | Path of the [admin socket](#admin-socket); empty = off |
+| `ADMIN_SOCKET_UIDS` | | Comma-separated uids allowed on the admin socket (required with `ADMIN_SOCKET`) |
 | `MAIL_FROM` | | e.g. `Free Stuff <stuff@mail.example.com>` |
 | `RESEND_API_KEY` / `_FILE` | | Send via Resend (takes precedence) |
 | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME`, `SMTP_PASSWORD` / `_FILE` | | Send via SMTP |
+
+## Admin socket
+
+With `ADMIN_SOCKET` set, the app also listens on that Unix socket. It serves
+only four JSON endpoints, and only to processes running as a uid in
+`ADMIN_SOCKET_UIDS`; the kernel reports each caller's uid (`SO_PEERCRED`),
+so there's no token to manage. Anyone else gets a 403. The web site, cookies
+and sign-in are unaffected.
+
+| | |
+|---|---|
+| `GET /admin/items` | All items, including hidden ones |
+| `GET /admin/items/{id}` | One item |
+| `POST /admin/items` | Create an item (same fields as the web form, multipart with `photos` files, or url-encoded) |
+| `POST /admin/items/{id}` | Edit an item. Send every field: an edit replaces them all. New `photos` are added |
+
+Items created over the socket are always **hidden**, and edits never change an
+item's status, so nothing reaches your friends until you publish it in the web
+UI. Answers are always JSON: the item (with a `warning` if some photos couldn't
+be saved) or `{"error": ...}`.
+
+When editing a lottery, leave `lottery_hours` out to keep its deadline: sending
+it restarts the lottery that many hours from now. (`GET` shows the window as
+`lottery_window_hours`, so copying the fields back can't do this by accident.)
+
+```sh
+curl --unix-socket /run/marketplace/admin.sock \
+  -F title='Desk lamp' -F description='Brass, works' -F mode=lottery -F lottery_hours=24 \
+  -F handoff=flexible -F photos=@lamp.jpg http://localhost/admin/items
+```
+
+Photos sent this way aren't resized or rotated the way the browser does it, so
+shrink them first.
 
 ## Tests
 
@@ -95,6 +133,7 @@ services.marketplace = {
   baseUrl = "https://stuff.example.com";
   siteTitle = "My Move-Out Giveaway";
   adminEmails = [ "you@example.com" ];
+  adminSocketUids = [ 1000 ];  # optional: local admin socket for your user
   mail.from = "Free Stuff <stuff@mail.example.com>";
   mail.resendApiKeyFile = config.sops.secrets."marketplace/resend_api_key".path;
 };
