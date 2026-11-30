@@ -36,8 +36,9 @@ func (a *App) home(w http.ResponseWriter, r *http.Request) {
 		a.serverError(w, err)
 		return
 	}
-	f := parsePriceFilter(r.URL.Query())
+	f := parseListFilter(r.URL.Query(), a.categories)
 	anyPriced := slices.ContainsFunc(items, func(it *Item) bool { return it.PriceCents > 0 })
+	categories := f.categoryFacets(items, a.categories)
 	items = f.apply(items)
 	var open, claimed, hidden []*Item
 	for _, it := range items {
@@ -50,8 +51,10 @@ func (a *App) home(w http.ResponseWriter, r *http.Request) {
 			hidden = append(hidden, it)
 		}
 	}
+	tags := f.tagFacets(open, 20)
 	a.render(w, r, "home.html", "", map[string]any{"Open": open, "Claimed": claimed, "Hidden": hidden,
-		"Filter": f, "ShowFilter": anyPriced || f.active()})
+		"Filter": f, "ShowFilter": anyPriced || len(categories) > 0 || len(tags) > 0 || f.active(),
+		"Categories": categories, "Tags": tags})
 }
 
 func (a *App) minePage(w http.ResponseWriter, r *http.Request) {
@@ -212,9 +215,15 @@ type itemForm struct {
 	EndsAt                                                                time.Time // zero = unchanged
 	LotterySecs                                                           int64     // window length chosen with EndsAt
 	PriceCents                                                            int64     // 0 = free
+	Category                                                              string    // only when CategoryManual
+	CategoryManual                                                        bool      // false = the AI picks
+	Tags                                                                  []string  // only when TagsManual
+	TagsManual                                                            bool
 }
 
-func parseItemForm(r *http.Request) (itemForm, error) {
+// current is the item's manual category, if any: it stays acceptable even
+// after it's been dropped from the configured list.
+func parseItemForm(r *http.Request, categories []string, current string) (itemForm, error) {
 	f := itemForm{
 		Title:         strings.TrimSpace(r.FormValue("title")),
 		Description:   strings.TrimSpace(r.FormValue("description")),
@@ -237,6 +246,24 @@ func parseItemForm(r *http.Request) (itemForm, error) {
 		return f, err
 	}
 	f.PriceCents = price
+	// Blank or "auto" leaves the category to the AI; anything else must be
+	// one of the categories. Likewise blank tags leave them to the AI.
+	if c := strings.TrimSpace(r.FormValue("category")); c != "" && !strings.EqualFold(c, "auto") {
+		if f.Category = canonicalCategory(categories, c); f.Category == "" && current != "" && c == current {
+			f.Category = current
+		}
+		if f.Category == "" {
+			return f, errors.New("Pick a category from the list, or Auto.")
+		}
+		f.CategoryManual = true
+	}
+	if t := strings.TrimSpace(r.FormValue("tags")); t != "" {
+		f.Tags = normalizeTags(parseTagList(t), f.Category)
+		if len(f.Tags) == 0 {
+			return f, errors.New("Those tags have nothing left once cleaned up (letters and numbers only, not the category name). Leave the field blank for automatic tags.")
+		}
+		f.TagsManual = true
+	}
 	if f.Mode != "fcfs" && f.Mode != "lottery" && f.Mode != "pick" {
 		return f, errors.New("Pick how people claim it.")
 	}
@@ -261,7 +288,8 @@ const maxUpload = 200 << 20
 
 func (a *App) newItemPage(w http.ResponseWriter, r *http.Request) {
 	a.render(w, r, "item_form.html", "Post an item", map[string]any{
-		"Item": &Item{Mode: "lottery", Status: "open", Handoff: "flexible"},
+		"Item": &Item{Mode: "lottery", Status: "open", Handoff: "flexible"}, "Categories": a.categories,
+		"SelectedCategory": "", "LegacyCategory": "",
 	})
 }
 
@@ -270,7 +298,7 @@ func (a *App) createItem(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, status, msg, "/admin/new")
 		return
 	}
-	f, err := parseItemForm(r)
+	f, err := parseItemForm(r, a.categories, "")
 	if err == nil && f.Mode == "lottery" && f.EndsAt.IsZero() {
 		err = errors.New("Set how long the lottery runs.")
 	}
@@ -290,13 +318,32 @@ func (a *App) createItem(w http.ResponseWriter, r *http.Request) {
 	if f.Status == "open" {
 		published = now
 	}
-	res, err := a.db.Exec(`INSERT INTO items(title, description, mode, lottery_ends_at, lottery_secs, status, handoff, handoff_note, available_from, price_cents, published_at, created_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, f.Title, f.Description, f.Mode, ends, f.LotterySecs, f.Status, f.Handoff, f.HandoffNote, f.AvailableFrom, f.PriceCents, published, now)
+	tx, err := a.db.Begin()
+	if err != nil {
+		a.failServer(w, r, err)
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO items(title, description, mode, lottery_ends_at, lottery_secs, status, handoff, handoff_note, available_from, price_cents,
+		category, category_manual, tags_manual, ai_rev, published_at, created_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, f.Title, f.Description, f.Mode, ends, f.LotterySecs, f.Status, f.Handoff, f.HandoffNote, f.AvailableFrom, f.PriceCents,
+		f.Category, f.CategoryManual, f.TagsManual, newAIRev(), published, now)
 	if err != nil {
 		a.failServer(w, r, err)
 		return
 	}
 	id, _ := res.LastInsertId()
+	if f.TagsManual {
+		err = replaceTags(tx, id, f.Tags)
+	}
+	if err == nil {
+		err = tx.Commit()
+	}
+	if err != nil {
+		a.failServer(w, r, err)
+		return
+	}
+	a.kickCategorizer()
 	if viaSocket {
 		log.Printf("admin socket: uid %d created item %d (hidden)", peer, id)
 	}
@@ -321,7 +368,17 @@ func (a *App) editItemPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a.render(w, r, "item_form.html", "Edit "+it.Title, map[string]any{"Item": it})
+	// A manual category stays selected, never silently Auto: as the
+	// configured option it matches (in any case), or as a legacy option if
+	// it's been dropped from the list.
+	selected, legacy := "", ""
+	if it.CategoryManual {
+		if selected = canonicalCategory(a.categories, it.Category); selected == "" {
+			legacy = it.Category
+		}
+	}
+	a.render(w, r, "item_form.html", "Edit "+it.Title, map[string]any{"Item": it, "Categories": a.categories,
+		"SelectedCategory": selected, "LegacyCategory": legacy})
 }
 
 func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +388,9 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, status, msg, editURL)
 		return
 	}
-	f, err := parseItemForm(r)
+	var manualCategory string
+	a.db.QueryRow(`SELECT category FROM items WHERE id=? AND category_manual=1`, id).Scan(&manualCategory)
+	f, err := parseItemForm(r, a.categories, manualCategory)
 	if err != nil {
 		a.fail(w, r, http.StatusBadRequest, err.Error(), editURL)
 		return
@@ -347,11 +406,11 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback()
 	var curEnds, curSecs, curPrice int64
 	var curStatus string
-	var notified bool
+	var notified, curTagsManual bool
 	var requests int
-	if err := tx.QueryRow(`SELECT COALESCE(lottery_ends_at,0), lottery_secs, status, notified, price_cents,
+	if err := tx.QueryRow(`SELECT COALESCE(lottery_ends_at,0), lottery_secs, status, notified, price_cents, tags_manual,
 		(SELECT COUNT(*) FROM requests r WHERE r.item_id=items.id) FROM items WHERE id=?`, id).
-		Scan(&curEnds, &curSecs, &curStatus, &notified, &curPrice, &requests); errors.Is(err, sql.ErrNoRows) {
+		Scan(&curEnds, &curSecs, &curStatus, &notified, &curPrice, &curTagsManual, &requests); errors.Is(err, sql.ErrNoRows) {
 		if wantsJSON(r) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "No such item."})
 		} else {
@@ -406,13 +465,27 @@ func (a *App) updateItem(w http.ResponseWriter, r *http.Request) {
 	}
 	// The CASE is a second guard: an item that is claimed when the write lands
 	// stays claimed, whatever was read above.
+	// A category or tags handed back to the AI ("Auto") are cleared (so an
+	// admin's old value never passes for the AI's) and redone even if the
+	// text didn't change. Every edit bumps ai_rev, so an AI answer or failure
+	// for the previous version can't land on this one, and clears the backoff.
 	_, err = tx.Exec(`UPDATE items SET title=?, description=?, mode=?, lottery_ends_at=?, lottery_secs=?, handoff=?, handoff_note=?, available_from=?, price_cents=?,
 		status=CASE WHEN status='claimed' THEN 'claimed' ELSE ? END,
-		published_at=CASE WHEN ? IS NOT NULL THEN ? ELSE published_at END
+		published_at=CASE WHEN ? IS NOT NULL THEN ? ELSE published_at END,
+		category=CASE WHEN ? THEN ? WHEN category_manual THEN '' ELSE category END,
+		ai_hash=CASE WHEN (category_manual AND NOT ?) OR (tags_manual AND NOT ?) THEN '' ELSE ai_hash END,
+		category_manual=?, tags_manual=?, ai_rev=?, ai_attempts=0, ai_fail_hash='', ai_next_at=0
 		WHERE id=?`, f.Title, f.Description, f.Mode, ends, secs, f.Handoff, f.HandoffNote, f.AvailableFrom, f.PriceCents,
-		status, publishedAt, publishedAt, id)
+		status, publishedAt, publishedAt,
+		f.CategoryManual, f.Category, f.CategoryManual, f.TagsManual, f.CategoryManual, f.TagsManual, newAIRev(), id)
+	if err == nil && (f.TagsManual || curTagsManual) {
+		err = replaceTags(tx, id, f.Tags) // handed back to Auto: f.Tags is empty
+	}
 	if err == nil {
 		err = tx.Commit()
+	}
+	if err == nil {
+		a.kickCategorizer()
 	}
 	if err != nil {
 		a.failServer(w, r, err)

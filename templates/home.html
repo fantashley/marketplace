@@ -8,19 +8,26 @@
     <option value="paid" {{if eq .Show "paid"}}selected{{end}}>For sale only</option>
   </select></label>
   <label>Max price <input name="max" inputmode="decimal" maxlength="12" value="{{.Max}}" placeholder="Any" class="narrow"></label>
+  {{if $.Data.Categories}}<label>Category <select name="category">
+    <option value="">All</option>
+    {{range $.Data.Categories}}<option value="{{.Name}}" {{if .Active}}selected{{end}}>{{.Name}} ({{.Count}})</option>{{end}}
+  </select></label>{{end}}
+  {{range .Tags}}<input type="hidden" name="tag" value="{{.}}">{{end}}
   <label>Sort <select name="sort">
     <option value="">Newest</option>
     <option value="price_asc" {{if eq .Sort "price_asc"}}selected{{end}}>Price: low to high</option>
     <option value="price_desc" {{if eq .Sort "price_desc"}}selected{{end}}>Price: high to low</option>
   </select></label>
   <button class="small">Apply</button>
-  {{if or .Show .Max .Sort}}<a class="small" href="/">Clear</a>{{end}}
+  {{if or .Show .Max .Sort .Category .Tags}}<a class="small" href="/">Clear</a>{{end}}
 </form>
-{{end}}{{end}}
+{{end}}
+{{if .Tags}}<p class="tag-chips">{{range .Tags}}<a class="tag chip{{if .Active}} active{{end}}" href="{{.URL}}">#{{.Name}}{{if .Active}} ✕{{else}} <span class="muted">{{.Count}}</span>{{end}}</a>{{end}}</p>{{end}}
+{{end}}
 {{if .Open}}
 <div class="grid">{{range .Open}}{{template "card" .}}{{end}}</div>
 {{else}}
-{{if or .Filter.Show .Filter.Max}}<p class="empty">Nothing matches these filters. <a href="/">Show everything</a></p>
+{{if .Filter.Narrowing}}<p class="empty">Nothing matches these filters. <a href="/">Show everything</a></p>
 {{else}}<p class="empty">Nothing up for grabs right now. You'll get an email when new things are posted.</p>{{end}}
 {{end}}
 {{if .Hidden}}

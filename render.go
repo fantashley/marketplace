@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -60,6 +61,7 @@ func (a *App) loadTemplates() error {
 		"ago":     humanAgo,
 		"hours":   func(secs int64) string { return strconv.FormatFloat(float64(secs)/3600, 'f', -1, 64) },
 		"linkify": linkify,
+		"join":    strings.Join,
 	}
 	pages, err := fs.Glob(templateFS, "templates/*.html")
 	if err != nil {

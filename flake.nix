@@ -16,7 +16,7 @@
           pname = "marketplace";
           version = "0.4.0"; # x-release-please-version
           src = self;
-          vendorHash = "sha256-n+WU7qcF6NauBw9DFU4VG1fnDQ387+nibJ/uzApqehk=";
+          vendorHash = "sha256-ZChha22xTtwnug7E3JVoZgCWhSdLgtEN/AbtUIuKrRs=";
           ldflags = [ "-s" "-w" ];
           meta = {
             description = "Giveaway marketplace for friends";
@@ -36,7 +36,8 @@
           inherit (lib) mkOption types;
           credentials =
             lib.optional (cfg.mail.resendApiKeyFile != null) "resend_api_key:${cfg.mail.resendApiKeyFile}"
-            ++ lib.optional (cfg.mail.smtp.passwordFile != null) "smtp_password:${cfg.mail.smtp.passwordFile}";
+            ++ lib.optional (cfg.mail.smtp.passwordFile != null) "smtp_password:${cfg.mail.smtp.passwordFile}"
+            ++ lib.optional (cfg.ai.apiKeyFile != null) "anthropic_api_key:${cfg.ai.apiKeyFile}";
         in
         {
           options.services.marketplace = {
@@ -131,6 +132,26 @@
               '';
             };
 
+            ai = {
+              apiKeyFile = mkOption {
+                type = types.nullOr types.path;
+                default = null;
+                description = ''
+                  File holding an Anthropic API key. When set, Claude puts each item
+                  into a category and gives it a few tags (in the background, only
+                  when an item is new or its title/description changed), and friends
+                  can filter by both. Item titles and descriptions are sent to
+                  Anthropic's API.
+                '';
+              };
+              categories = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                example = [ "Books" "Electronics" "Furniture" "Kitchen" "Other" ];
+                description = "Categories to sort items into. Empty uses the built-in list.";
+              };
+            };
+
             adminSocketUids = mkOption {
               type = types.listOf types.ints.u32;
               default = [ ];
@@ -189,6 +210,8 @@
               // lib.optionalAttrs (cfg.mail.smtp.passwordFile != null) { SMTP_PASSWORD_FILE = "%d/smtp_password"; }
               # systemd expands %-specifiers in Environment=; %% is a literal %.
               // lib.optionalAttrs (cfg.paymentNote != null) { PAYMENT_NOTE = lib.replaceStrings [ "%" ] [ "%%" ] cfg.paymentNote; }
+              // lib.optionalAttrs (cfg.ai.apiKeyFile != null) { ANTHROPIC_API_KEY_FILE = "%d/anthropic_api_key"; }
+              // lib.optionalAttrs (cfg.ai.categories != [ ]) { CATEGORIES = lib.replaceStrings [ "%" ] [ "%%" ] (lib.concatStringsSep "," cfg.ai.categories); }
               // lib.optionalAttrs (cfg.adminSocketUids != [ ]) {
                 ADMIN_SOCKET = "/run/marketplace/admin.sock";
                 ADMIN_SOCKET_UIDS = lib.concatMapStringsSep "," toString cfg.adminSocketUids;

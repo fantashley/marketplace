@@ -146,3 +146,10 @@ label.radio input { margin-top: 4px; width: 18px; height: 18px; flex: none; acce
 .filters label { font-size: .875rem; }
 .filters select, .filters input { margin-top: 4px; }
 select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); display: block; }
+
+/* categories and tags */
+.tag.category { background: var(--later); color: var(--later-text); }
+.tag.chip { background: var(--surface); border: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.tag.chip.active { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.tag-chips, .item-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.item-tags { margin: 8px 0; }
