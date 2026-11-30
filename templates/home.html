@@ -1,9 +1,27 @@
 {{define "content"}}
 {{with .Data}}
+{{if .ShowFilter}}{{with .Filter}}
+<form class="filters" method="get" action="/">
+  <label>Show <select name="show">
+    <option value="">Everything</option>
+    <option value="free" {{if eq .Show "free"}}selected{{end}}>Free only</option>
+    <option value="paid" {{if eq .Show "paid"}}selected{{end}}>For sale only</option>
+  </select></label>
+  <label>Max price <input name="max" inputmode="decimal" maxlength="12" value="{{.Max}}" placeholder="Any" class="narrow"></label>
+  <label>Sort <select name="sort">
+    <option value="">Newest</option>
+    <option value="price_asc" {{if eq .Sort "price_asc"}}selected{{end}}>Price: low to high</option>
+    <option value="price_desc" {{if eq .Sort "price_desc"}}selected{{end}}>Price: high to low</option>
+  </select></label>
+  <button class="small">Apply</button>
+  {{if or .Show .Max .Sort}}<a class="small" href="/">Clear</a>{{end}}
+</form>
+{{end}}{{end}}
 {{if .Open}}
 <div class="grid">{{range .Open}}{{template "card" .}}{{end}}</div>
 {{else}}
-<p class="empty">Nothing up for grabs right now. You'll get an email when new things are posted.</p>
+{{if or .Filter.Show .Filter.Max}}<p class="empty">Nothing matches these filters. <a href="/">Show everything</a></p>
+{{else}}<p class="empty">Nothing up for grabs right now. You'll get an email when new things are posted.</p>{{end}}
 {{end}}
 {{if .Hidden}}
 <h2>Hidden (only you see these)</h2>

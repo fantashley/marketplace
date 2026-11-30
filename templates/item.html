@@ -10,7 +10,8 @@
   {{end}}
 
   <h1>{{.Title}}</h1>
-  <div class="tags">{{template "modeTag" .}}{{template "handoffTag" .}}</div>
+  <div class="tags">{{template "priceTag" .}}{{template "modeTag" .}}{{template "handoffTag" .}}</div>
+  {{if .PriceCents}}<p class="price-line"><strong>{{.Price}}</strong>{{with $.Data.PaymentNote}}<span class="muted"> · {{linkify .}}</span>{{end}}</p>{{end}}
   {{if .Description}}<p class="desc">{{linkify .Description}}</p>{{end}}
 
   <div class="handoff box">
@@ -23,6 +24,7 @@
   {{if eq .Status "claimed"}}
     {{if $winner}}
       <p><strong>🎉 It's yours!</strong> I'll reach out about the handoff.</p>
+      {{if .PriceCents}}<p>It's <strong>{{.Price}}</strong>{{with $.Data.PaymentNote}}: {{linkify .}}{{else}}. We'll sort out payment at the handoff.{{end}}</p>{{end}}
       <form method="post" action="/items/{{.ID}}/release" data-confirm="Give this back so someone else can have it?">
         <button class="secondary">Give it back</button>
       </form>
@@ -33,7 +35,7 @@
     <p class="muted">Hidden — friends can't see this yet.</p>
   {{else if eq .Mode "fcfs"}}
     <p>First come, first served.</p>
-    <form method="post" action="/items/{{.ID}}/claim"><button class="primary big">Claim it</button></form>
+    <form method="post" action="/items/{{.ID}}/claim"><input type="hidden" name="seen_price" value="{{.PriceCents}}"><button class="primary big">Claim it</button></form>
   {{else if eq .Mode "lottery"}}
     <p>🎲 <strong>Lottery.</strong> Enter before <time datetime="{{iso .LotteryEndsAt}}" data-local>{{fmt .LotteryEndsAt}}</time>
       (<time datetime="{{iso .LotteryEndsAt}}" data-countdown>{{until .LotteryEndsAt}}</time> left).
@@ -42,11 +44,12 @@
       <p><strong>✅ You're entered.</strong></p>
       <form method="post" action="/items/{{.ID}}/leave"><button class="secondary">Withdraw</button></form>
     {{else}}
-      <form method="post" action="/items/{{.ID}}/enter"><button class="primary big">Enter the lottery</button></form>
+      <form method="post" action="/items/{{.ID}}/enter"><input type="hidden" name="seen_price" value="{{.PriceCents}}"><button class="primary big">Enter the lottery</button></form>
     {{end}}
   {{else}}
     <p>✋ <strong>Request it</strong> and I'll choose who it goes to. {{.RequestCount}} request{{if ne .RequestCount 1}}s{{end}} so far.</p>
     <form method="post" action="/items/{{.ID}}/enter" class="stack">
+      <input type="hidden" name="seen_price" value="{{.PriceCents}}">
       <label>Anything I should know? <span class="muted">(optional)</span>
         <textarea name="note" rows="2" maxlength="500" placeholder="e.g. I've been looking for one of these!">{{.MyNote}}</textarea></label>
       <button class="primary big">{{if .Mine}}Update request{{else}}Request it{{end}}</button>

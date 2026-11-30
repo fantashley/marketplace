@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS items (
 	handoff TEXT NOT NULL DEFAULT 'flexible' CHECK (handoff IN ('flexible','pickup','dropoff')),
 	handoff_note TEXT NOT NULL DEFAULT '',
 	available_from TEXT NOT NULL DEFAULT '', -- YYYY-MM-DD; claimable now, handed off from this date
+	price_cents INTEGER NOT NULL DEFAULT 0 CHECK (price_cents >= 0), -- 0 = free; paid outside the app
 	published_at INTEGER,          -- first time it became visible
 	notified INTEGER NOT NULL DEFAULT 0, -- included in a new-items email yet?
 	created_at INTEGER NOT NULL
@@ -94,6 +95,7 @@ CREATE INDEX IF NOT EXISTS outbox_due ON outbox(next_attempt_at, id);
 var addedColumns = []struct{ table, column, def string }{
 	{"users", "notify_replies", "INTEGER NOT NULL DEFAULT 1"},
 	{"items", "lottery_secs", "INTEGER NOT NULL DEFAULT 0"},
+	{"items", "price_cents", "INTEGER NOT NULL DEFAULT 0 CHECK (price_cents >= 0)"},
 }
 
 func migrate(db *sql.DB) error {
@@ -194,7 +196,8 @@ type Item struct {
 	RequestCount  int
 	CommentCount  int
 	LotterySecs   int64
-	Mine          bool // current user has requested / entered
+	PriceCents    int64 // 0 = free
+	Mine          bool  // current user has requested / entered
 	MyNote        string
 	Requests      []Request // populated on the item page
 	Comments      []Comment // populated on the item page
@@ -252,7 +255,7 @@ const itemSelect = `
 SELECT i.id, i.title, i.description, i.mode, i.status, COALESCE(i.lottery_ends_at,0),
 	COALESCE(i.winner_id,0), COALESCE(u.name,''), COALESCE(u.email,''), i.picked_up, i.handoff, i.handoff_note, i.available_from, i.created_at,
 	(SELECT COUNT(*) FROM requests r WHERE r.item_id=i.id),
-	(SELECT COUNT(*) FROM comments c WHERE c.item_id=i.id), i.lottery_secs,
+	(SELECT COUNT(*) FROM comments c WHERE c.item_id=i.id), i.lottery_secs, i.price_cents,
 	COALESCE((SELECT r.note FROM requests r WHERE r.item_id=i.id AND r.user_id=?), char(0))
 FROM items i LEFT JOIN users u ON u.id=i.winner_id`
 
@@ -261,7 +264,7 @@ func scanItem(sc interface{ Scan(...any) error }) (*Item, error) {
 	var ends, created int64
 	if err := sc.Scan(&it.ID, &it.Title, &it.Description, &it.Mode, &it.Status, &ends,
 		&it.WinnerID, &it.WinnerName, &it.WinnerEmail, &it.PickedUp, &it.Handoff, &it.HandoffNote, &it.AvailableFrom, &created,
-		&it.RequestCount, &it.CommentCount, &it.LotterySecs, &it.MyNote); err != nil {
+		&it.RequestCount, &it.CommentCount, &it.LotterySecs, &it.PriceCents, &it.MyNote); err != nil {
 		return nil, err
 	}
 	it.LotteryEndsAt, it.CreatedAt = unix(ends), unix(created)
