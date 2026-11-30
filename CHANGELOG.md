@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/fantashley/marketplace/compare/v0.4.0...v0.5.0) (2026-11-30)
+
+
+### Features
+
+* AI categories and tags, with category and tag filters ([#15](https://github.com/fantashley/marketplace/issues/15)) ([0556be6](https://github.com/fantashley/marketplace/commit/0556be6f9b045a8705966af8314fa4e2692ec74d))
+
 ## [0.4.0](https://github.com/fantashley/marketplace/compare/v0.3.0...v0.4.0) (2026-11-30)
 
 
