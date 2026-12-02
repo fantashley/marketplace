@@ -14,7 +14,7 @@
       packages = forAllSystems (pkgs: rec {
         marketplace = pkgs.buildGoModule {
           pname = "marketplace";
-          version = "0.5.0"; # x-release-please-version
+          version = "0.5.1"; # x-release-please-version
           src = self;
           vendorHash = "sha256-ZChha22xTtwnug7E3JVoZgCWhSdLgtEN/AbtUIuKrRs=";
           ldflags = [ "-s" "-w" ];
