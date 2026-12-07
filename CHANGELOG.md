@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/fantashley/marketplace/compare/v0.5.0...v0.5.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#14](https://github.com/fantashley/marketplace/issues/14)) ([5909b62](https://github.com/fantashley/marketplace/commit/5909b6255a6f2d4434ee638c1cb168ba5a7acf49))
+* **deps:** lock file maintenance ([#18](https://github.com/fantashley/marketplace/issues/18)) ([165c5c6](https://github.com/fantashley/marketplace/commit/165c5c66707f743b3187bd21b5dc02b538959afb))
+
 ## [0.5.0](https://github.com/fantashley/marketplace/compare/v0.4.0...v0.5.0) (2026-11-30)
 
 
