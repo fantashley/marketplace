@@ -1,21 +1,21 @@
 // Renovate runs self-hosted on ashley-nuc (fantashley/dotfiles,
 // nixos/ashley-nuc/ci/renovate.nix).
 //
-// flake.lock (nixpkgs, and with it the Go toolchain) and GitHub Actions.
-// go.mod is left off on purpose: flake.nix pins vendorHash, which changes
-// with every go.sum bump, so a gomod PR would break `nix build` until the
-// hash was fixed by hand. To enable it, give this repo a vendorHash
-// post-upgrade task in the nuc's global config, as lets-hang has, and add
-// 'gomod' to enabledManagers.
+// flake.lock (nixpkgs, and with it the Go toolchain), Go modules and
+// GitHub Actions. flake.nix pins vendorHash, which changes with every
+// go.sum bump and can change with the Go toolchain; a post-upgrade task
+// in the nuc's global config (nixos/ashley-nuc/ci/renovate-go-vendor-hash.nix)
+// writes the new hash into the same commit after a Go or flake.lock
+// update. It finds the hash as flake.nix's only `vendorHash = "…";` line.
 {
   $schema: 'https://docs.renovatebot.com/renovate-schema.json',
   extends: ['config:recommended'],
   timezone: 'America/Chicago',
   schedule: ['before 9am on monday'],
-  enabledManagers: ['nix', 'github-actions'],
+  enabledManagers: ['nix', 'gomod', 'github-actions'],
   // Commit types follow release-please: flake.lock maintenance (nixpkgs and
-  // the Go toolchain) is fix(deps), so it cuts a patch release and reaches
-  // the nuc. Actions bumps are chore(ci) and don't.
+  // the Go toolchain) and Go module bumps are fix(deps), so they cut a patch
+  // release and reach the nuc. Actions bumps are chore(ci) and don't.
   semanticCommits: 'enabled',
   semanticCommitType: 'fix',
   semanticCommitScope: 'deps',
@@ -23,12 +23,28 @@
   // whole with `nix flake update`; per-input PRs are disabled below.
   nix: { enabled: true },
   lockFileMaintenance: { enabled: true },
+  // Keep go.sum tidy after a Go module bump. A major one changes the
+  // module's import path: rewrite the imports too (without this option
+  // Renovate skips the tidy for majors).
+  postUpdateOptions: ['gomodTidy', 'gomodUpdateImportPaths'],
   packageRules: [
     {
       description: 'Per-input flake bumps: lockFileMaintenance covers every input in one PR.',
       matchManagers: ['nix'],
       matchUpdateTypes: ['major', 'minor', 'patch', 'digest', 'pin', 'pinDigest'],
       enabled: false,
+    },
+    {
+      description: 'One PR, and so one release, for the week\'s minor and patch Go module bumps.',
+      matchManagers: ['gomod'],
+      matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
+      groupName: 'Go modules',
+    },
+    {
+      description: 'A major Go module bump gets a PR of its own, merged by hand: its API may have changed in ways CI does not see.',
+      matchManagers: ['gomod'],
+      matchUpdateTypes: ['major'],
+      automerge: false,
     },
     {
       matchManagers: ['github-actions'],
