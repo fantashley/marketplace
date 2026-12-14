@@ -16,7 +16,7 @@
           pname = "marketplace";
           version = "0.5.0"; # x-release-please-version
           src = self;
-          vendorHash = "sha256-ZChha22xTtwnug7E3JVoZgCWhSdLgtEN/AbtUIuKrRs=";
+          vendorHash = "sha256-sf72R/vHZDm8hWaHWetU0UwlDJ57EKOwl7SLvXmkFyQ=";
           ldflags = [ "-s" "-w" ];
           meta = {
             description = "Giveaway marketplace for friends";
