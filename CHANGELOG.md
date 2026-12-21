@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.1](https://github.com/fantashley/marketplace/compare/v0.5.0...v0.5.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#14](https://github.com/fantashley/marketplace/issues/14)) ([5909b62](https://github.com/fantashley/marketplace/commit/5909b6255a6f2d4434ee638c1cb168ba5a7acf49))
+* **deps:** lock file maintenance ([#18](https://github.com/fantashley/marketplace/issues/18)) ([165c5c6](https://github.com/fantashley/marketplace/commit/165c5c66707f743b3187bd21b5dc02b538959afb))
+* **deps:** lock file maintenance ([#21](https://github.com/fantashley/marketplace/issues/21)) ([900a8a0](https://github.com/fantashley/marketplace/commit/900a8a0a1dcf85acb2f003e9255f31098e96c957))
+* **deps:** lock file maintenance ([#23](https://github.com/fantashley/marketplace/issues/23)) ([ecc2a8c](https://github.com/fantashley/marketplace/commit/ecc2a8cb16609572d0c4e7d0bca06b58f445fe46))
+* **deps:** update go modules ([#20](https://github.com/fantashley/marketplace/issues/20)) ([bb2042f](https://github.com/fantashley/marketplace/commit/bb2042f52789369278f93015afaf0984abdc67db))
+* **deps:** update module github.com/anthropics/anthropic-sdk-go/v2 to v2.25.0 ([#22](https://github.com/fantashley/marketplace/issues/22)) ([8e4f67e](https://github.com/fantashley/marketplace/commit/8e4f67e52fa2bf37e6300af6fd26c0a789b01c56))
+
 ## [0.5.0](https://github.com/fantashley/marketplace/compare/v0.4.0...v0.5.0) (2026-11-30)
 
 
