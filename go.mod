@@ -3,7 +3,7 @@ module marketplace
 go 1.27.3
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.27.0
 	modernc.org/sqlite v1.64.0
 )
 
