@@ -41,6 +41,28 @@
       groupName: 'Go modules',
     },
     {
+      description: 'Indirect Go modules too, which Renovate leaves out by default. In a PR of their own, so that one that fails CI holds up no direct update.',
+      matchManagers: ['gomod'],
+      matchDepTypes: ['indirect'],
+      enabled: true,
+      groupName: 'indirect Go modules',
+      // They're in the binary too, but config:recommended calls them chores.
+      semanticCommitType: 'fix',
+    },
+    {
+      description: "Not their majors: the modules that import them haven't moved to those yet.",
+      matchManagers: ['gomod'],
+      matchDepTypes: ['indirect'],
+      matchUpdateTypes: ['major'],
+      enabled: false,
+    },
+    {
+      description: 'modernc.org/sqlite is made for the exact libc its go.mod names, so these move only with it.',
+      matchManagers: ['gomod'],
+      matchPackageNames: ['modernc.org/libc', 'modernc.org/memory'],
+      enabled: false,
+    },
+    {
       matchManagers: ['github-actions'],
       groupName: 'GitHub Actions',
       semanticCommitType: 'chore',

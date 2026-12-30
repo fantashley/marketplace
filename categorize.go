@@ -42,7 +42,7 @@ const (
 	aiMaxBackoff       = 6 * time.Hour
 	aiMaxAttempts      = 8 // then wait for the item to be edited before trying again
 	aiRequestTimeout   = 90 * time.Second
-	aiCategorizerModel = "claude-opus-5-5"
+	aiCategorizerModel = "claude-opus-5-5" // Renovate doesn't follow models: changed by hand
 )
 
 // canonicalCategory returns the configured spelling of name, or "" if it
