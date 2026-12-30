@@ -41,12 +41,6 @@
       groupName: 'Go modules',
     },
     {
-      description: 'A major Go module bump gets a PR of its own, merged by hand: its API may have changed in ways CI does not see.',
-      matchManagers: ['gomod'],
-      matchUpdateTypes: ['major'],
-      automerge: false,
-    },
-    {
       matchManagers: ['github-actions'],
       groupName: 'GitHub Actions',
       semanticCommitType: 'chore',
